@@ -27,9 +27,9 @@ struct CacheStats {
 //
 // `value` is loaded/stored via AtomicSharedPtr (see detail/atomic_shared_ptr.hpp
 // for why this isn't literally std::atomic<std::shared_ptr<Value>> on this
-// toolchain) so that a cache hit can read the value out without taking any
-// lock at all: a single acquire-load handing back a fully-formed
-// shared_ptr, with no torn reads regardless of internal lock-free-ness.
+// toolchain) so that a cache hit reads the value out with a single
+// acquire-load handing back a fully-formed shared_ptr, with no torn reads
+// regardless of internal lock-free-ness.
 //
 // `tick` is a relaxed, approximate recency counter, bumped on every read.
 // It exists as a fallback recency signal for the (rare, documented) window
@@ -51,11 +51,11 @@ struct Entry : Policy::Node {
 //   - map_ structure, the intrusive list/ghost-list pointers, and Policy's
 //     internal state are ALL guarded by mutex_. Reads take a shared lock
 //     (concurrent readers allowed); every mutation takes a unique lock.
-//   - The one genuinely lock-free path is reading the Value out of an
-//     Entry already found under the shared lock: a single
-//     AtomicSharedPtr::load(acquire) plus a relaxed tick bump. That is the
-//     literal, narrowly-scoped lock-free claim this library makes -- map
-//     lookup itself is still a lock (shared, but a lock).
+//   - Reading the Value out of an Entry already found under the shared
+//     lock is atomic but not lock-free: a single
+//     AtomicSharedPtr::load(acquire) plus a relaxed tick bump, both while
+//     the shared lock is held. The load itself isn't lock-free on this
+//     toolchain either (see detail/atomic_shared_ptr.hpp).
 template <typename Key, typename Value, typename Policy, typename Hash = std::hash<Key>>
 class Shard {
   public:
@@ -82,9 +82,8 @@ class Shard {
 
             // The value read itself: a single atomic acquire-load handing
             // back a fully-formed shared_ptr, no torn reads regardless of
-            // internal lock-free-ness -- that's the literal, narrowly-
-            // scoped lock-free claim this library makes. It still happens
-            // while the shared lock is held, though: the lock isn't
+            // internal lock-free-ness. It happens while the shared lock
+            // is held, so it isn't a lock-free read: the lock isn't
             // protecting the load's atomicity (the load is already
             // atomic), it's what keeps `entry` itself alive. Without it, a
             // concurrent put() could evict and destroy this exact Entry
