@@ -395,6 +395,8 @@ corecache/
 └── examples/quickstart.cpp
 ```
 
+If this was useful to you, a star on the repo helps other people find it.
+
 ## License
 
 MIT -- see [LICENSE](LICENSE).
