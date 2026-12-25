@@ -7,9 +7,8 @@
 
 A header-only, sharded, policy-based concurrent cache library for C++20 --
 a real O(1) LRU and a real Adaptive Replacement Cache (ARC, Megiddo &
-Modha), fine-grained shard-local locking, and a value-read path that is
-genuinely lock-free exactly where this README says it is, and honestly
-locked everywhere else.
+Modha), fine-grained shard-local locking, and value reads that run
+under a shared lock per shard, so readers don't block each other.
 
 ## Why
 
@@ -18,8 +17,8 @@ global mutex (correct, but every core serializes on the same lock) or reach
 for full lock-freedom everywhere (hard to get right, and most of the win
 comes from the read path anyway). corecache picks a specific, defensible
 middle point: shard the key space so independent keys never contend on the
-same lock, keep the value-read hot path lock-free, and be precise -- not
-aspirational -- about what "lock-free" actually covers.
+same lock, keep the value read on a shared lock, and be precise -- not
+aspirational -- about what is and isn't lock-free.
 
 It also implements ARC for real: the full T1/T2/B1/B2 ghost-list machinery
 and adaptive `p`, not an LRU dressed up with a different name. See
@@ -78,9 +77,10 @@ shards; without `mix64`, that test fails visibly.
 Being precise here is the point of the library, so this section says
 exactly what's true, not what would sound better.
 
-**Genuinely lock-free, and only this:** on a cache hit, once the `Entry` is
+**Atomic, but not lock-free:** on a cache hit, once the `Entry` is
 found, reading its value is a single `AtomicSharedPtr<Value>::load(acquire)`
-plus a relaxed `tick` increment. That's the entire lock-free claim.
+plus a relaxed `tick` increment, both under the shard's shared lock. The
+load itself isn't lock-free on this toolchain either (measured below).
 
 **Finely locked, not lock-free -- stated plainly:** `map_.find(key)` is
 under `std::shared_lock` (concurrent readers, but it is a lock). Every
@@ -319,7 +319,7 @@ threads (11.7M ops/sec at 1 thread down to 4.3M at 16, on the 90/10 mix)
 while corecache keeps climbing (5.5M at 1 thread up to 7.8M at 16) --
 real positive scaling, not just "less bad." All eight
 policy/workload/high-thread-count combinations clear the 1.5x bar this
-project set for itself; six of eight are at or above 2x.
+project set for itself; four of eight are at or above 2x.
 
 **A specific, honest finding from getting here:** the first version of
 this benchmark used corecache's *default* shard count
